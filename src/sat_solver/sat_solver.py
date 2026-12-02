@@ -6,7 +6,7 @@ from sat_solver.hitbefore import HitBefore
 from pysat.solvers import Solver
 from pysat.formula import And, Implies, Neg, Formula, Or
 from pysat.card import CardEnc
-
+from pysat.formula import PYSAT_TRUE
 
 class SATSolver:
     E1_page: Ext
@@ -19,6 +19,7 @@ class SATSolver:
         self.pages = set()
         known_diffs = self.E1_page.get_known_differentials()
         self.known_differentials = {}
+        self._product_cache: dict[tuple, ExtClass | None] = {}
         for differential in known_diffs:
             source = differential.get_source()
             degree = differential.get_degree()
@@ -34,7 +35,7 @@ class SATSolver:
             print(
                 f"Creating literals with source {ext_class.get_classdegree()}, {ext_class.get_vector()}"
             )
-            for r in range(1, self.E1_page.max_differential_r + 1):
+            for r in self.E1_page.r_with_nonzero_target(ext_class.get_classdegree()):
                 self.pages.add(r)
                 target_classes = [ZeroClass, Undefined]
                 target_classes += self.E1_page.get_possible_differential_targets(
@@ -116,47 +117,6 @@ class SATSolver:
                 )
         return [known.name for known in knowns]
 
-    def create_leibniz_differentials(
-        self, diff1: Differential, diff2: Differential
-    ) -> Differential:
-        """
-        Given two differential questions, this creates the differential question that represents the Leibniz rule applied to these two differentials.
-
-        Args:
-            diff1 (Differential): The first differential question.
-            diff2 (Differential): The second differential question.
-
-        Returns:
-            Differential: A differential question representing the Leibniz rule applied to the two input differentials.
-
-        Raises:
-            ValueError: If the two differentials do not have the same degree or if the target of either differential is Undefined.
-        """
-        if diff1.get_degree() != diff2.get_degree():
-            raise ValueError(
-                f"Differentials {diff1} and {diff2} do not have the same degree."
-            )
-        source1 = diff1.get_source()
-        source2 = diff2.get_source()
-        target1 = diff1.get_target()
-        target2 = diff2.get_target()
-        if target1 == Undefined or target2 == Undefined:
-            raise ValueError(
-                f"Differentials {diff1} and {diff2} have Undefined targets, which is not allowed for Leibniz differentials."
-            )
-
-        try:
-            leibniz_source = self.E1_page.multiply_classes(source1, source2)
-            left_term = self.E1_page.multiply_classes(target1, source2)
-            right_term = self.E1_page.multiply_classes(source1, target2)
-        except UnknownProductError:
-           return None
-
-        return Differential(leibniz_source,
-                left_term + right_term,
-                diff1.get_degree(),
-         )
-
     def create_linearity_differential(
         self, diff1: Differential, diff2: Differential
     ) -> Differential:
@@ -197,95 +157,126 @@ class SATSolver:
         return Differential(linearity_source, linearity_target, diff1.get_degree())
 
 
-
-    def create_Leibniz_clauses(self, diff: Differential) -> Formula:
+    def _product(self, left, right):
         """
-        Given a differential question, this creates the clauses that enforce the Leibniz rule for this differential
-        via implications.
+        Cached multiply_classes, so we only do multiplication once per pair; 
+        returns None if the product is unknown.
+        """
+        key = (left, right)
+        if key not in self._product_cache:
+            try:
+                self._product_cache[key] = self.E1_page.multiply_classes(left, right)
+            except UnknownProductError:
+                self._product_cache[key] = None
+        return self._product_cache[key]
+
+    def _leibniz_atom(self, x, y, r) -> int:
+        """
+        Deal with the possibility that d_r(x) = 0 may have no literal,
+        by checking for the largest page q <= r with a nonzero possible target 
+        and using d_q(x) = 0 instead if necessary.
 
         Args:
-            diff (Differential): The differential question.
+            x: The source class.
+            y: The target class.
+            r: The page number.
 
         Returns:
-            Formula: A formula representing the implications of the Leibniz rule for the differential.
-
-        Raises:
-            ValueError: If the differential is not found in the literal manager.
-            Errors raised by the Leibniz, linearity, or square-zero clause creation methods.
+            The corresponding atom for the differential.
         """
-        antecedent = self.literal_manager.get_differential_atom(diff)
-        if antecedent is None:
-           raise ValueError(f"Missing differential atom: {diff}")
+        if y == ZeroClass:
+            pages = self.E1_page.r_with_nonzero_target(x.get_classdegree())
+            q = max((p for p in pages if p <= r), default=None)
 
-        source = diff.get_source()
-        r = diff.get_degree()
-        s,f,w = source.get_classdegree()
-        if diff.get_target() == Undefined:
-            return None 
-        source_N = s + f - w
+            if q is None:
+                return PYSAT_TRUE
+
+            # q == r: use the ordinary d_r(x) = 0 literal.
+            # q < r: use d_q(x) = 0 to check that x is still defined.
+            r = q
+
+        diff = Differential(x, y, r)
+        atom = self.literal_manager.get_differential_atom(diff)
+        if atom is None:
+            raise ValueError(f"Missing differential atom: {diff}")
+        return atom
+
+    def create_Leibniz_clauses_for_source(self, source: ExtClass, r: int) -> Formula:
+        """
+        Leibniz clauses for all differentials d_r(source) = y, paired with all other
+        classes b (with other_key >= source_key, up to the max_N bound).
+        """
         source_key = (source.get_classdegree(), tuple(source.get_vector()))
+        s, f, w = source.get_classdegree()
+        source_N = s + f - w
 
-        clause = []
-
-        for other_class in self.E1_page.get_classes():
-            # Multiplication is commutative, choose only one of a * b, b * a'
-            other_key = (other_class.get_classdegree(), tuple(other_class.get_vector()))
-            if other_key < source_key:
-                continue
-            # Check the retained range before multiplying
-            s2, f2, w2 = other_class.get_classdegree()
-            if source_N + s2 + f2 - w2 > self.E1_page.E1.max_N:
-                continue
-
-            Possible_targets =[
-                ZeroClass,
-                *self.E1_page.get_possible_differential_targets(
-                    other_class, r
-                ),
+        source_terms = [ZeroClass, *self.E1_page.get_possible_differential_targets(source, r)]
+        source_atoms = [
+            (y, self._leibniz_atom(source, y, r)) for y in source_terms
             ]
 
-            for other_target in Possible_targets:
-                other_diff = Differential(other_class, other_target, r)
-                other_antecedent = self.literal_manager.get_differential_atom(other_diff)
-                if other_antecedent is None:
-                    raise ValueError(f"Missing differential atom: {other_diff}")
+        clauses = []
+        for other in self.E1_page.get_classes():
+            other_key = (other.get_classdegree(), tuple(other.get_vector()))
+            if other_key < source_key:  # commutativity: each pair handled once
+                continue
+            s2, f2, w2 = other.get_classdegree()
+            if source_N + s2 + f2 - w2 > self.E1_page.E1.max_N:
+              continue
 
-                premise = And(antecedent, other_antecedent)
+            ab = self._product(source, other)
+            if ab is None:
+               continue
 
-                leibniz_diff = self.create_leibniz_differentials(diff, other_diff)
-                if leibniz_diff is None:
-                    continue
+            other_terms = [ZeroClass, *self.E1_page.get_possible_differential_targets(other, r)]
+            other_atoms = [
+                (z, self._leibniz_atom(other, z, r)) for z in other_terms
+            ]
 
-                # dealing with case d_r(0)=z
-                if leibniz_diff.source == ZeroClass:
-                    z = leibniz_diff.target
-                    if z == ZeroClass:
+            for y, y_atom in source_atoms:
+                if y_atom is None:
+                   raise ValueError(f"Missing differential atom: {Differential(source, y, r)}")
+                yb = self._product(y, other)
+                if yb is None:
+                   continue
+                for z, z_atom in other_atoms:
+                    if z_atom is None:
+                       raise ValueError(f"Missing differential atom: {Differential(other, z, r)}")
+                    az = self._product(source, z)
+                    if az is None:
+                       continue
+
+                    premise = And(y_atom, z_atom)
+                    target = yb + az
+
+                    if ab == ZeroClass:
+                      # d_r(0) = target: target must already be hit before page r
+                      if target == ZeroClass:
                         continue
-                    # Collect possible differentials that could hit z earlier:
-                    hits = []
-                    for q in self.E1_page.r_with_nonzero_source(z.get_classdegree()):
-                        if q >= r:
-                            continue
-                        for hit_source in self.E1_page.get_possible_nontrivial_differential_sources(z, q):
-                            hit_diff = Differential(hit_source, z, q)
-                            hit_atom = self.literal_manager.get_differential_atom(hit_diff)
-                            if hit_atom is None:
-                                raise ValueError(f"Missing differential atom: {hit_diff}")
-                            hits.append(hit_atom)
-                    if hits:
-                       clause.append(Implies(premise, Or(*hits)))
+                      incoming = sorted(
+                            self.E1_page.r_with_nonzero_source(target.get_classdegree())
+                        )
+                      if not incoming or r <= incoming[0]:
+                        clauses.append(Neg(premise))
+                      else:
+                        checkpoint = next(
+                            (q for q in incoming if q >= r), incoming[-1] + 1
+                        )
+                        hit = self.literal_manager.variables_to_ids[
+                                HitBefore(target, checkpoint)
+                        ]
+                        clauses.append(Implies(premise, hit))
                     else:
-                      clause.append(Neg(premise))
-                    continue
+                      consequent = self.literal_manager.get_differential_atom(
+                        Differential(ab, target, r)
+                      )
+                      if consequent is None:
+                         if target == ZeroClass:
+                            continue     # d_r(ab) = 0 is forced by degree
+                         raise ValueError(f"Missing differential atom: {Differential(ab, target, r)}")
+                      clauses.append(Implies(premise, consequent))
 
-                 # other cases for which source not being 0
-                leibniz_consequent = self.literal_manager.get_differential_atom(leibniz_diff)
-                if leibniz_consequent is None:
-                    raise ValueError(f"Missing differential atom: {leibniz_diff}")
-                clause.append(Implies(And(antecedent, other_antecedent, ), leibniz_consequent))
-
-        return And(*clause) if clause else None
-
+        return And(*clauses) if clauses else None
            
 
     def create_linearity_and_square0_clauses(self, diff: Differential) -> Formula:
@@ -380,7 +371,13 @@ class SATSolver:
         cardinality_constraints = []
         cardinality_constraints.append(self.create_hitbefore_clauses())
         for source in self.E1_page.get_classes():
-            for r in sorted(self.pages):
+            for r in self.pages:
+                 # The product can have a target even when this factor has none.
+                leibniz = self.create_Leibniz_clauses_for_source(source, r)
+                if leibniz is not None:
+                   all_clauses.append(leibniz)
+
+            for r in self.E1_page.r_with_nonzero_target(source.get_classdegree()):
                 target_classes = [ZeroClass, Undefined]
                 target_classes += self.E1_page.get_possible_differential_targets(
                     source, r
@@ -402,9 +399,6 @@ class SATSolver:
                     new_clauses = self.create_linearity_and_square0_clauses(diff)
                     if new_clauses != None:
                         all_clauses.append(new_clauses)
-                    leibniz_clauses = self.create_Leibniz_clauses(diff)
-                    if leibniz_clauses != None:
-                            all_clauses.append(leibniz_clauses)
                         
                      
                 # a source has to have at least one target, and undefined is incompatible with anything else
@@ -438,7 +432,7 @@ class SATSolver:
                 zero_diff_atom = self.literal_manager.get_differential_atom(zero_diff)
                 not_zero_clause = Neg(zero_diff_atom)
                 higher_undef_atoms = []
-                higher_r_list = [r1 for r1 in self.pages if r1 > r]
+                higher_r_list = [r1 for r1 in self.E1_page.r_with_nonzero_target(source.get_classdegree()) if r1 > r]
                 for higher_r in higher_r_list:
                     higher_diff = Differential(source, Undefined, higher_r)
                     higher_diff_atom = self.literal_manager.get_differential_atom(
@@ -454,7 +448,7 @@ class SATSolver:
                 undefined_diff = Differential(source, Undefined, r)
                 undefined_atom = self.literal_manager.get_differential_atom(undefined_diff)
 
-                r_lower_list = [rl for rl in self.pages if rl < r]
+                r_lower_list = [rl for rl in self.E1_page.r_with_nonzero_target(source.get_classdegree()) if rl < r]
                 if r_lower_list == []:
                     all_clauses.append(Neg(undefined_atom))
                 else:

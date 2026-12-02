@@ -58,18 +58,6 @@ class Ext:
         self.class_dct[(s, f, w)].add(ext_class)
         self.degrees_by_N[s + f - w].add((s, f, w))
 
-        if s > self.max_stem:
-            self.max_stem = s
-        if s < self.min_stem:
-            self.min_stem = s
-        if f > self.max_filtration:
-            self.max_filtration = f
-        if f < self.min_filtration:
-            self.min_filtration = f
-        if w > self.max_weight:
-            self.max_weight = w
-        if w < self.min_weight:
-            self.min_weight = w
 
 #generalize previous function.
     def add_classes(self, ext_classes: list[ExtClass]) -> None:
