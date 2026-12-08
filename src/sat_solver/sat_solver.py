@@ -201,77 +201,20 @@ class SATSolver:
             raise ValueError(f"Missing differential atom: {diff}")
         return atom
 
-    def _tau_multiple(self, cls: ExtClass, exponent: int) -> ExtClass | None:
-        """Return tau^exponent * cls using the E1 tridegrees and vectors.
-
-        None means that the tau multiple is outside the part of E1 represented
-        by the parser. ZeroClass means that tau-torsion kills every term.
-        """
-        if cls == ZeroClass or exponent == 0:
-            return cls
-        if cls == Undefined:
-            return Undefined
-
-        E1 = self.E1_page.E1
-        if E1 is None or not hasattr(E1, "sfw_dict"):
-            return None
-
-        degree = cls.get_classdegree()
-        basis = E1.sfw_dict.get(degree)
-        if basis is None or len(basis) != len(cls.get_vector()):
-            return None
-
-        surviving_terms = []
-        for term, coefficient in zip(basis, cls.get_vector()):
-            if not coefficient:
-                continue
-            tau_torsion = term["tautorsion"]
-            if tau_torsion > 0 and exponent >= tau_torsion:
-                continue
-            surviving_terms.append((term["base_name"], term["taupower"] + exponent))
-
-        if not surviving_terms:
-            return ZeroClass
-
-        s, f, w = degree
-        target_degree = (s, f, w - exponent)
-        target_basis = E1.sfw_dict.get(target_degree)
-        if target_basis is None:
-            return None
-
-        target_indices = {
-            (term["base_name"], term["taupower"]): index
-            for index, term in enumerate(target_basis)
-        }
-        target_vector = [False] * len(target_basis)
-        for term in surviving_terms:
-            index = target_indices.get(term)
-            if index is None:
-                return None
-            target_vector[index] ^= True
-
-        if not any(target_vector):
-            return ZeroClass
-        return ExtClass(target_degree, target_vector)
-
-    def create_tau_leibniz_clauses_for_source(
-        self, source: ExtClass, r: int
-    ) -> Formula:
+    def create_tau_leibniz_clauses_for_source(self, source: ExtClass, r: int) -> Formula:
         """Create the tau-multiple Leibniz constraints based at ``source``.
 
-        On every page, multiplication by the smallest surviving pure tau
-        cycle propagates differentials. If d_r(tau^r) is a known nonzero
-        differential, also impose the twisted Leibniz rule for tau^r.
+        On every page, multiplication by the smallest surviving pure tau cycle propagates differentials. If d_r(tau^r) is a known nonzero differential, also impose the twisted Leibniz rule for tau^r.
         """
-        targets = [
-            ZeroClass,
-            *self.E1_page.get_possible_differential_targets(source, r),
-        ]
+        targets = [ZeroClass,*self.E1_page.get_possible_differential_targets(source, r),]
         source_atoms = [
             (target, self._leibniz_atom(source, target, r))
             for target in targets
         ]
         clauses = []
+        s, f, w = source.get_classdegree()
+        source_N = s + f - w
+        max_N = self.E1_page.E1.max_N
 
         def add_implication(premise, new_source, new_target):
             if new_source is None or new_target is None:
@@ -310,20 +253,25 @@ class SATSolver:
         tau_cycle_exponent = 1
         while tau_cycle_exponent <= r:
             tau_cycle_exponent *= 2
-        cycle_source = self._tau_multiple(source, tau_cycle_exponent)
-        for target, premise in source_atoms:
-            cycle_target = self._tau_multiple(target, tau_cycle_exponent)
-            add_implication(premise, cycle_source, cycle_target)
+        if source_N + tau_cycle_exponent <= max_N:
+            tau_cycle = ExtClass((0, 0, -tau_cycle_exponent), [True])
+            cycle_source = self._product(tau_cycle, source)
+            for target, premise in source_atoms:
+                cycle_target = self._product(tau_cycle, target)
+                add_implication(premise, cycle_source, cycle_target)
 
         # Use the known tridegree/vector differential on tau^r, when present.
         tau_r = ExtClass((0, 0, -r), [True])
         tau_differential_target = self.known_differentials.get((tau_r, r))
-        if tau_differential_target not in (None, ZeroClass, Undefined):
-            twisted_source = self._tau_multiple(source, r)
+        if (
+            tau_differential_target not in (None, ZeroClass, Undefined)
+            and source_N + r <= max_N
+        ):
+            twisted_source = self._product(tau_r, source)
             first_term = self._product(tau_differential_target, source)
             if twisted_source is not None and first_term is not None:
                 for target, premise in source_atoms:
-                    second_term = self._tau_multiple(target, r)
+                    second_term = self._product(tau_r, target)
                     if second_term is None:
                         continue
                     add_implication(
