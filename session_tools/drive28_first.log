@@ -1,0 +1,16 @@
+iter 1: 73 undetermined (299s); by N: 20:2, 25:8, 26:2, 27:2, 28:12
+   lowest stuck N=20: ['tau^13 {4-3}', 'tau^7 {4-12}']
+   adding old fact: d24(t^13 h0^3 h3) = t h0^3 h4^2  [tau^13 {4-3} -> tau^1 {5-20}]   reason in sheet: h1 . t h0^3 h4^2 = < p, h0, h0^3 h4^2 > h1 = p < h0, h0^3 h4^2, h1 > = p q. p^23 q \neq 0, so p^22 . t h0^3 h4^2 \neq 0.
+iter 2: 69 undetermined (304s); by N: 25:8, 26:2, 27:2, 28:12
+   lowest stuck N=25: ['tau^11 {6-12}', 'tau^13 {3-11}', 'tau^3 {7-25}', 'tau^4 {4-21}', 'tau^4 {7-24}', 'tau^6 {4-18}', 'tau^6 {7-17}', 'tau^9 {6-18}']
+   adding old fact: d7(t^11 h0 h2 e0) = t^6 j  [tau^11 {6-12} -> tau^6 {7-17}]   reason in sheet: (no sheet row)
+iter 3: 60 undetermined (303s); by N: 25:6, 26:2, 27:2, 28:12
+   lowest stuck N=25: ['tau^13 {3-11}', 'tau^3 {7-25}', 'tau^4 {4-21}', 'tau^4 {7-24}', 'tau^6 {4-18}', 'tau^9 {6-18}']
+   adding old fact: d7(t^9 h2^2 g) = t^4 l  [tau^9 {6-18} -> tau^4 {7-24}]   reason in sheet: p^4 d0 is h1-divisible, so p^4 d0 . t^4 g = p^4 (t^2 e0)^2 is h1-divisible.  t^4 l must survive.
+iter 4: 52 undetermined (306s); by N: 25:3, 26:2, 27:2, 28:12
+   lowest stuck N=25: ['tau^13 {3-11}', 'tau^4 {4-21}', 'tau^6 {4-18}']
+   adding old fact: d13(t^13 h2^2 h4) = t^6 p  [tau^13 {3-11} -> tau^6 {4-18}]   reason in sheet: only possibility for s+f-w = 25
+iter 5: 45 undetermined (308s); by N: 26:2, 27:2, 28:12
+   lowest stuck N=26: ['tau^14 {3-11}', 'tau^16 {3-8}']
+   no usable old fact for any stuck source at N=26: stop
+facts added: d24(t^13 h0^3 h3) = t h0^3 h4^2  [tau^13 {4-3} -> tau^1 {5-20}] ; d7(t^11 h0 h2 e0) = t^6 j  [tau^11 {6-12} -> tau^6 {7-17}] ; d7(t^9 h2^2 g) = t^4 l  [tau^9 {6-18} -> tau^4 {7-24}] ; d13(t^13 h2^2 h4) = t^6 p  [tau^13 {3-11} -> tau^6 {4-18}]

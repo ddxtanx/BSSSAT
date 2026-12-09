@@ -11,10 +11,13 @@ from sat_solver import E1CsvParser, Ext, ExtClass, SATSolver, Differential
 ZeroClass: ExtClass = ExtClass(None, [True])
 Undefined: ExtClass = ExtClass(None, [False])
 
-max_N = 4
-
 
 def main():
+    if len(sys.argv) >= 2:
+        max_N = int(sys.argv[1])
+    else:
+        raise Exception("Usage: main.py N")
+
     E1 = E1CsvParser("ext_data/Adams-motivic-E2-machine.csv", max_N, only_one_N = False)  # s+f-w = 2
     print(E1.sfw_dict)
     all_classes = E1.make_all_lin_combs()
@@ -25,7 +28,7 @@ def main():
     ext = Ext(E1, "yoneda_data/products_all.txt")
 
 
-    # Add Known differential for tau-multiple:
+    # Add known differentials d_{2^k}(tau^{2^k}) = rho^{2^k} tau^{2^{k-1}} h_k
     k = 0
     while 2**k <= max_N:
         r = 2**k
@@ -40,8 +43,6 @@ def main():
         diff2 = Differential(source, target, r)
         ext.add_known_differentials([diff2])
         k += 1
-
-  
 
 
     sat_solver = SATSolver(ext)

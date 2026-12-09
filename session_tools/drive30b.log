@@ -1,0 +1,5 @@
+iter 1: 106 undetermined (416s); by N: 28:5, 29:7, 30:14
+   lowest stuck N=28: ['tau^11 {3-13}', 'tau^11 {3-13} + tau^10 {3-14}', 'tau^4 {4-27}', 'tau^6 {4-24}', 'tau^6 {4-24} + tau^6 {4-25}']
+   no usable old fact for any stuck source at N=28: stop
+facts added: seed: tau^13 {4-3}|24|tau^1 {5-20} ; seed: tau^3 {7-25}|5|nonzero ; seed: tau^4 {4-21}|4|nonzero ; seed: tau^14 {3-11}|18|nonzero ; seed: tau^16 {4-10}|24|nonzero
+forced list written to /home/ebelmont/BSSSAT/session_tools/drive30b_forced.log
