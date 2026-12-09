@@ -226,7 +226,11 @@ class Ext:
                     left_base_name,
                 )
 
-                if product_key in self.product_table:
+                if left_base_name == "{0-0}":
+                    base_product = [{"base_name": right_base_name, "taupower": 0}]
+                elif right_base_name == "{0-0}":
+                    base_product = [{"base_name": left_base_name, "taupower": 0}]
+                elif product_key in self.product_table:
                     base_product = self.product_table[
                         product_key
                     ]
@@ -245,53 +249,8 @@ class Ext:
                     )
 
 
-                # This component product is known to be zero.
-                if base_product == ZeroClass:
-                    continue
-
-                base_product_degree = (
-                    base_product.get_classdegree()
-                )
-
-                base_product_basis = self.E1.sfw_dict.get(
-                    base_product_degree
-                )
-
-                if base_product_basis is None:
-                    raise UnknownProductError(
-                        "No E1 basis found for the product "
-                        f"of {left_base_name} and "
-                        f"{right_base_name} in degree "
-                        f"{base_product_degree}"
-                    )
-
-                base_product_vector = (
-                    base_product.get_vector()
-                )
-
-                if len(base_product_vector) != len(
-                    base_product_basis
-                ):
-                    raise UnknownProductError(
-                        "Product vector has length "
-                        f"{len(base_product_vector)}, "
-                        f"but degree {base_product_degree} "
-                        f"has {len(base_product_basis)} "
-                        "basis elements"
-                    )
-
-                selected_base_product_terms = [
-                    element
-                    for element, coefficient
-                    in zip(
-                        base_product_basis,
-                        base_product_vector,
-                    )
-                    if coefficient
-                ]
-
                 for base_product_term in (
-                    selected_base_product_terms
+                    base_product
                 ):
                     # The product term may already have a tau
                     # power, so include all three exponents.
@@ -318,6 +277,7 @@ class Ext:
 
                     # Addition is over F_2.
                     result_vector[result_index] ^= True
+
 
         if not any(result_vector):
             return ZeroClass
