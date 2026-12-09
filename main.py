@@ -87,30 +87,17 @@ def main():
   
 
 
-    iteration = 0
-    while True:
-        iteration += 1
-        sat_solver = SATSolver(ext)
-        backbone = sat_solver.find_backbone()
-        forced = sat_solver.find_forced_differentials(backbone)
-        known_differentials = set(ext.get_known_differentials())
-        newly_forced = [
-            differential
-            for differential in forced
-            if differential.source != ZeroClass
-            and differential not in known_differentials
-        ]
-        if not newly_forced:
-            print(
-                f"\nSAT iteration {iteration}: no new forced differentials; stopping."
-            )
-            break
+    sat_solver = SATSolver(ext)
+    backbone = sat_solver.find_backbone()
+    forced = sat_solver.find_forced_differentials(backbone)
+    known_differentials = set(ext.get_known_differentials())
+    newly_forced = [
+        differential
+        for differential in forced
+        if differential.source != ZeroClass
+        and differential not in known_differentials
+    ]
 
-        ext.add_known_differentials(newly_forced)
-        print(
-            f"\nSAT iteration {iteration}: added {len(newly_forced)} "
-            "newly forced differentials; rerunning."
-        )
 
     unknown = sat_solver.find_unknown_differentials(backbone)
     print("\nnumber of SAT variables: ", len(sat_solver.literal_manager.variables))
