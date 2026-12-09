@@ -8,7 +8,6 @@ known differentials that will be used to bootstrap the SAT solver.
 """
 
 from collections import defaultdict
-import logging
 import re
 from sat_solver.ext_class import Undefined
 from sat_solver.ext_class import ZeroClass
@@ -455,9 +454,9 @@ class Ext:
         """
         Parses valid product-table rows into E1-style basis records.
 
-        Each input pair maps to a list of output records. Output terms with
-        unavailable metadata, an incompatible degree, or invalid tau-torsion
-        are omitted, and duplicate terms cancel over F_2.
+        Each input pair maps to a list of output records. Terms past their
+        tau-torsion are omitted, duplicate terms cancel over F_2, and "?"
+        rows are skipped. A malformed row or term raises ValueError.
         """
         if filename is None:
             return {}
@@ -471,14 +470,10 @@ class Ext:
         name_pattern = re.compile(r"^\{\d+-\d+\}$")
         term_pattern = re.compile(r"^t\^(\d+)(?:\{(\d+-\d+)\})?$")
         products: dict[tuple[str, str], list[BasisElement]] = {}
-        skipped_rows: list[int] = []
-        skipped_terms = defaultdict(int)
 
         with open(filename, encoding="utf-8") as product_file:
             for line_number, line in enumerate(product_file, start=1):
-                if not line.strip() or "[PROF]" in line:
-                    if "[PROF]" in line:
-                        skipped_rows.append(line_number)
+                if not line.strip():
                     continue
 
                 fields = line.rstrip("\r\n").split("\t")
@@ -489,17 +484,14 @@ class Ext:
                     or name_pattern.fullmatch(fields[0]) is None
                     or name_pattern.fullmatch(fields[2]) is None
                 ):
-                    skipped_rows.append(line_number)
-                    continue
+                    raise ValueError(f"{filename}:{line_number}: malformed row {line.strip()!r}")
 
                 left_name, right_name = fields[0], fields[2]
                 result = fields[4].strip()
                 if result == "?":
-                    skipped_rows.append(line_number)
                     continue
                 if left_name not in classes_by_name or right_name not in classes_by_name:
-                    skipped_rows.append(line_number)
-                    continue
+                    raise ValueError(f"{filename}:{line_number}: unknown class in {line.strip()!r}")
 
                 pair = (left_name, right_name)
                 if result == "0":
@@ -510,8 +502,7 @@ class Ext:
                 for term in result.split("+"):
                     match = term_pattern.fullmatch(term.strip())
                     if match is None:
-                        skipped_terms["invalid syntax"] += 1
-                        continue
+                        raise ValueError(f"{filename}:{line_number}: invalid term {term!r}")
 
                     taupower = int(match.group(1))
                     base_name = (
@@ -521,8 +512,7 @@ class Ext:
                     )
                     basis_element = classes_by_name.get(base_name)
                     if basis_element is None:
-                        skipped_terms["missing metadata"] += 1
-                        continue
+                        raise ValueError(f"{filename}:{line_number}: unknown class {base_name}")
 
                     degree = (
                         basis_element["stem"],
@@ -538,10 +528,11 @@ class Ext:
                         left["weight"] + right["weight"],
                     )
                     if degree != expected_degree:
-                        skipped_terms["degree mismatch"] += 1
-                        continue
+                        raise ValueError(
+                            f"{filename}:{line_number}: term {term!r} is in degree "
+                            f"{degree}, expected {expected_degree}"
+                        )
                     if base_torsion > 0 and taupower >= base_torsion:
-                        skipped_terms["tau-torsion"] += 1
                         continue
 
                     remaining_torsion = (
@@ -565,12 +556,4 @@ class Ext:
 
                 products[pair] = list(result_terms.values())
 
-        if skipped_rows or sum(skipped_terms.values()):
-            logging.warning(
-                "Skipped %d malformed or unknown product row(s) and product "
-                "terms by reason %s from %s",
-                len(skipped_rows),
-                dict(skipped_terms),
-                filename,
-            )
         return products
