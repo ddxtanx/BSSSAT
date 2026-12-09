@@ -77,11 +77,6 @@ class Ext:
             }
         return self._metadata_by_name.get(base_name)
 
-    @property
-    def max_differential_r(self) -> int:
-       return 2 * self.E1.max_N
-
-#
     def add_class(self, ext_class: ExtClass) -> None:
         """
         This method adds an ExtClass to the Ext algebra.
@@ -117,7 +112,6 @@ class Ext:
         return classes
 
 
-
     def get_nonzero_classes_in_tridegree(
         self, tridegree: tuple[int, int, int]
     ) -> list[ExtClass]:
@@ -135,7 +129,6 @@ class Ext:
             return list(self.class_dct[(s, f, w)])
         else:
             return []
-
 
 
     def multiply_classes(
@@ -414,7 +407,6 @@ class Ext:
                     possible_r.append(r)
         return possible_r
 
-#
     def r_with_nonzero_source(self, deg):
         s, f, w = deg
         possible_r = []
@@ -582,15 +574,3 @@ class Ext:
                 filename,
             )
         return products
-
-
-    def product_basis_length(self, input_pair: tuple[str, str]) -> int:
-        """Return the number of surviving basis terms for an input pair."""
-        try:
-            return len(self.product_table[input_pair])
-        except KeyError:
-            raise KeyError(
-                f"No product-table entry for input pair {input_pair}"
-            ) from None
-
-

@@ -44,9 +44,6 @@ class SATSolver:
                     ext_class, r
                 )
                 for target_class in target_classes:
-                    #print(
-                    #    f"Creating differential literal: ({ext_class.tridegree}, {ext_class.vector})--d{r}--> ({target_class.tridegree}, {target_class.vector})"
-                    #)
                     differential = Differential(ext_class, target_class, r)
                     self.literal_manager.add_differential_literal(differential)
         for r in sorted(self.pages):
@@ -95,9 +92,6 @@ class SATSolver:
         """
         knowns = []
         for (source, degree), target in self.known_differentials.items():
-#            print(
-#                f"Adding known differential: ({source.tridegree}, {source.vector}) --d{degree}--> ({target.tridegree}, {target.vector})"
-#            )
             differential = Differential(source, target, degree)
             atom = self.literal_manager.get_differential_atom(differential)
             if atom is not None:
@@ -323,9 +317,6 @@ class SATSolver:
                     )
 
         return And(*clauses) if clauses else None
-
-
-
 
 
     @staticmethod
@@ -621,7 +612,6 @@ class SATSolver:
                 zero_id = self.literal_manager.get_differential_id(Differential(cls, ZeroClass, r))
                 hit_or_support_literals.append(-zero_id)
             cardinality_constraints.append([hit_or_support_literals])
-
 
 
         constraint = And(*all_clauses).simplified()

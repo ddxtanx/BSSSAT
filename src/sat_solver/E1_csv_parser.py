@@ -29,7 +29,6 @@ class E1CsvParser:
         # Dictionary mapping each (s, f, w) degree to its ordered basis elements.
 
 
-
     def load_classes(self, filename: str, include_all: bool = False):
         """
         Loads the E1 basis elements from a CSV file.
@@ -51,7 +50,6 @@ class E1CsvParser:
                 if include_all or N <= self.max_N:
                     classes.append({"name": row['name'], "stem": s, "Adams filtration": f, "weight": w, "tautorsion": int(row['tautorsion'])})
         return classes
-
 
 
     def make_sfw_grouping(self, only_one_N: bool) -> SfwDict:
@@ -118,4 +116,3 @@ class E1CsvParser:
                     continue
                 classes.append((deg, list(vector)))
         return classes
-

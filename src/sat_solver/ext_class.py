@@ -53,22 +53,6 @@ class ExtClass:
             return ExtClass(self.get_classdegree(), new_vector)
 
 
-    #we need to add a function to multiply two ExtClasses. I have already created a function in ext.py called multiply_classes. 
-    #delete the following function after removing it from main.py.
-    def __mul__(self, other: ExtClass) -> ExtClass:
-        #         """
-        #         Constructs a new ExtClass instance that represents the product of this class and another class.
-        #         This either just returns the naive juxtaposition of the two classes,
-        #         or it returns the result of a known product in the Ext algebra.
-        #         Args:
-        #             other (ExtClass): The other ExtClass instance to multiply with this class.
-        #         Returns:
-        #             ExtClass: A new ExtClass instance that represents the product of this class and the other
-        #         """
-        pass  # Placeholder for the actual implementation of the product operation.
-
-
-
     def class_name(self, E1: "E1CsvParser") -> str:
         """
         Returns the name of this ExtClass element based on its vector representation.
@@ -88,7 +72,6 @@ class ExtClass:
         return " + ".join(b["name"] for b, on in zip(basis, vector) if on)
 
 
-
     @staticmethod
     def create_class_from_basis_name(E1:"E1CsvParser", degree, name) -> "ExtClass":
         basis = E1.sfw_dict.get(degree)
@@ -103,38 +86,8 @@ class ExtClass:
             f"{name!r} is not a basis element in degree {degree}"
         )
 
-# not used
-    def get_tau_torsion(self, E1: "E1CsvParser") -> int:
-        """ Return the tau-torsion of this class. """
-        if self == ZeroClass or self == Undefined:
-            return 0
-        basis = E1.sfw_dict.get(self.get_classdegree())
-        if basis is None:
-            raise ValueError(
-                f"Degree {self.get_classdegree()} not found in E1.sfw_dict"
-            )
-        vector = self.get_vector()
-        if len(vector) != len(basis):
-            raise ValueError(
-                f"Vector length {len(vector)} does not match dimension "
-                f"{len(basis)} in degree {self.get_classdegree()}"
-            )
-        selected_torsions = [
-            element["tautorsion"]
-            for element, coefficient in zip(basis, vector)
-            if coefficient
-        ]
-        if not selected_torsions:
-            return 0
-#is it possible that x and y are both nonzero and torsion-free, but x+y is torsion? in our range!
-        if 0 in selected_torsions:
-            return 0
-        return max(selected_torsions)
-
-
     def __hash__(self) -> int:
         return hash((self.tridegree, tuple(self.vector)))
-
 
 
     def __eq__(self, other: object) -> bool:
@@ -164,20 +117,11 @@ class ExtClass:
         return self.get_classdegree() == other.get_classdegree()
 
 
-
-    def get_coweight(self) -> int:
-        """
-        Returns the coweight s - w of the class as an integer.
-        """
-        s, f, w = self.get_classdegree()
-        return s - w
-#
     def __repr__(self) -> str:
         """
         Returns a string representation of the ExtClass instance.
         """
         return f"ExtClass(tridegree={self.tridegree}, vector={self.vector})"
-#
     def __str__(self) -> str:
         """
         uses the __repr__ method to return a string representation of the ExtClass instance.
