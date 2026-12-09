@@ -103,7 +103,7 @@ class ExtClass:
             f"{name!r} is not a basis element in degree {degree}"
         )
 
-
+# not used
     def get_tau_torsion(self, E1: "E1CsvParser") -> int:
         """ Return the tau-torsion of this class. """
         if self == ZeroClass or self == Undefined:
@@ -171,13 +171,13 @@ class ExtClass:
         """
         s, f, w = self.get_classdegree()
         return s - w
-
+#
     def __repr__(self) -> str:
         """
         Returns a string representation of the ExtClass instance.
         """
         return f"ExtClass(tridegree={self.tridegree}, vector={self.vector})"
-
+#
     def __str__(self) -> str:
         """
         uses the __repr__ method to return a string representation of the ExtClass instance.
