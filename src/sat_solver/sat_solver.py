@@ -19,7 +19,9 @@ class SATSolver:
         self.pages = set()
         known_diffs = self.E1_page.get_known_differentials()
         self.known_differentials = {}
-        self._product_cache: dict[tuple, ExtClass | None] = {}
+        self._product_cache: dict[tuple[ExtClass, ExtClass], ExtClass | None] = {}
+        self._base_class_product_cache: dict[tuple[str, ExtClass], ExtClass | None] = {}
+        self._chow_zero_generators = E1_page.chow_zero_generators
         for differential in known_diffs:
             source = differential.get_source()
             degree = differential.get_degree()
@@ -170,6 +172,38 @@ class SATSolver:
                 self._product_cache[key] = None
         return self._product_cache[key]
 
+    def _base_class_product(self, base_name: str, right):
+        """
+        Cached Ext.multiply_by_base_class (bare class such as h1, not on the
+        chart, times a chart class); returns None if unknown or off the chart.
+        """
+        key = (base_name, right)
+        if key not in self._base_class_product_cache:
+            try:
+                self._base_class_product_cache[key] = self.E1_page.multiply_by_base_class(base_name, right)
+            except UnknownProductError:
+                self._base_class_product_cache[key] = None
+        return self._base_class_product_cache[key]
+
+    def create_chow0_leibniz_clauses_for_source(self, source: ExtClass, r: int) -> Formula | None:
+        """
+        Leibniz rule for multiplication by a Chow-degree-0 class a (h1, h2, h3, ...):
+        a is rho-periodic, so it is never the source or target of a differential,
+        and d_r(x) = z implies d_r(a x) = a z. The classes a are not on the chart;
+        they are multiplied by name using the product table.
+        """
+        targets = [ZeroClass, *self.E1_page.get_possible_differential_targets(source, r)]
+        source_atoms = [(target, self._leibniz_atom(source, target, r)) for target in targets]
+        clauses = []
+        for base_name in self._chow_zero_generators:
+            new_source = self._base_class_product(base_name, source)
+            if new_source is None:
+                continue
+            for target, premise in source_atoms:
+                new_target = self._base_class_product(base_name, target)
+                self._add_leibniz_implication(clauses, premise, new_source, new_target, r)
+        return And(*clauses) if clauses else None
+
     def _leibniz_atom(self, x, y, r) -> int:
         """
         Deal with the possibility that d_r(x) = 0 may have no literal,
@@ -201,6 +235,44 @@ class SATSolver:
             raise ValueError(f"Missing differential atom: {diff}")
         return atom
 
+    def _add_leibniz_implication(self, clauses, premise, new_source, new_target, r) -> None:
+        """
+        Append the clause "premise implies d_r(new_source) = new_target" to clauses.
+        If new_source is 0, a nonzero new_target must instead already be hit
+        before page r (or the premise is impossible). None means unknown: skip.
+        """
+        if new_source is None or new_target is None:
+            return
+        if new_source == ZeroClass:
+            if new_target == ZeroClass:
+                return
+            incoming = sorted(
+                self.E1_page.r_with_nonzero_source(new_target.get_classdegree())
+            )
+            if not incoming or r <= incoming[0]:
+                clauses.append(Neg(premise))
+                return
+            checkpoint = next(
+                (page for page in incoming if page >= r), incoming[-1] + 1
+            )
+            hit = self.literal_manager.variables_to_ids[
+                HitBefore(new_target, checkpoint)
+            ]
+            clauses.append(Implies(premise, hit))
+            return
+
+        consequent = self.literal_manager.get_differential_atom(
+            Differential(new_source, new_target, r)
+        )
+        if consequent is None:
+            if new_target == ZeroClass:
+                return
+            raise ValueError(
+                "Missing Leibniz differential atom: "
+                f"{Differential(new_source, new_target, r)}"
+            )
+        clauses.append(Implies(premise, consequent))
+
     def create_tau_leibniz_clauses_for_source(self, source: ExtClass, r: int) -> Formula:
         """Create the tau-multiple Leibniz constraints based at ``source``.
 
@@ -217,37 +289,7 @@ class SATSolver:
         max_N = self.E1_page.E1.max_N
 
         def add_implication(premise, new_source, new_target):
-            if new_source is None or new_target is None:
-                return
-            if new_source == ZeroClass:
-                if new_target == ZeroClass:
-                    return
-                incoming = sorted(
-                    self.E1_page.r_with_nonzero_source(new_target.get_classdegree())
-                )
-                if not incoming or r <= incoming[0]:
-                    clauses.append(Neg(premise))
-                    return
-                checkpoint = next(
-                    (page for page in incoming if page >= r), incoming[-1] + 1
-                )
-                hit = self.literal_manager.variables_to_ids[
-                    HitBefore(new_target, checkpoint)
-                ]
-                clauses.append(Implies(premise, hit))
-                return
-
-            consequent = self.literal_manager.get_differential_atom(
-                Differential(new_source, new_target, r)
-            )
-            if consequent is None:
-                if new_target == ZeroClass:
-                    return
-                raise ValueError(
-                    "Missing tau-Leibniz differential atom: "
-                    f"{Differential(new_source, new_target, r)}"
-                )
-            clauses.append(Implies(premise, consequent))
+            self._add_leibniz_implication(clauses, premise, new_source, new_target, r)
 
         # The smallest power of two strictly greater than r is a d_r-cycle.
         tau_cycle_exponent = 1
@@ -286,11 +328,19 @@ class SATSolver:
 
 
 
+    @staticmethod
+    def _is_tau_power(ext_class: ExtClass) -> bool:
+        """A nonzero class in stem 0, filtration 0 is a pure tau power tau^k."""
+        return ext_class.get_classdegree()[:2] == (0, 0)
+
     def create_Leibniz_clauses_for_source(self, source: ExtClass, r: int) -> Formula:
         """
         Leibniz clauses for all differentials d_r(source) = y, paired with all other
         classes b (with other_key >= source_key, up to the max_N bound).
         """
+        # Products with a pure tau power are handled by create_tau_leibniz_clauses_for_source.
+        if self._is_tau_power(source):
+            return None
         source_key = (source.get_classdegree(), tuple(source.get_vector()))
         s, f, w = source.get_classdegree()
         source_N = s + f - w
@@ -304,6 +354,8 @@ class SATSolver:
         for other in self.E1_page.get_classes():
             other_key = (other.get_classdegree(), tuple(other.get_vector()))
             if other_key < source_key:  # commutativity: each pair handled once
+                continue
+            if self._is_tau_power(other):
                 continue
             s2, f2, w2 = other.get_classdegree()
             if source_N + s2 + f2 - w2 > self.E1_page.E1.max_N:
@@ -464,6 +516,9 @@ class SATSolver:
                 tau_leibniz = self.create_tau_leibniz_clauses_for_source(source, r)
                 if tau_leibniz is not None:
                    all_clauses.append(tau_leibniz)
+                chow0_leibniz = self.create_chow0_leibniz_clauses_for_source(source, r)
+                if chow0_leibniz is not None:
+                   all_clauses.append(chow0_leibniz)
 
             for r in self.E1_page.r_with_nonzero_target(source.get_classdegree()):
                 target_classes = [ZeroClass, Undefined]

@@ -19,6 +19,10 @@ from sat_solver.E1_csv_parser import BasisElement, E1CsvParser
 class UnknownProductError(KeyError):
     pass
 
+class OffChartProductError(UnknownProductError):
+    """The product exists but lies past max_N, so it has no ExtClass."""
+    pass
+
 class Ext:
     """
     This class represents useful pieces of information contained in the cohomology of the C-motivic Steenrod algebra.
@@ -46,6 +50,32 @@ class Ext:
             all_classes = E1.make_all_lin_combs()
             ext_classes = [ExtClass(*x) for x in all_classes]
             self.add_classes(ext_classes)
+
+    @property
+    def chow_zero_generators(self) -> list[str]:
+        """
+        Base names of the product table's left factors in Chow degree 0
+        (s + f - 2w = 0), e.g. h1, h2, h3. These are rho-periodic: they are
+        never the source or target of a differential, so d_r(a x) = a d_r(x)
+        for every such a. They are not on the chart and have no ExtClass.
+        """
+        names = set()
+        for left_name, _ in self.product_table:
+            meta = self._class_metadata(left_name)
+            if meta is None or left_name == "{0-0}":
+                continue
+            s, f, w = meta["stem"], meta["Adams filtration"], meta["weight"]
+            if s + f - 2 * w == 0:
+                names.add(left_name)
+        return sorted(names)
+
+    def _class_metadata(self, base_name: str) -> BasisElement | None:
+        """The CSV row (degree, tau-torsion) for a base class, on the chart or not."""
+        if not hasattr(self, "_metadata_by_name"):
+            self._metadata_by_name = {
+                element["name"]: element for element in self.E1.all_csv_classes
+            }
+        return self._metadata_by_name.get(base_name)
 
     @property
     def max_differential_r(self) -> int:
@@ -175,83 +205,120 @@ class Ext:
                 f"{len(right_basis)} basis elements"
             )
 
-        product_basis = self.E1.sfw_dict.get(
-            product_degree,
-            [],
+        left_terms = [
+            (element["base_name"], element["taupower"])
+            for element, coefficient in zip(left_basis, left_vector)
+            if coefficient
+        ]
+        right_terms = [
+            (element["base_name"], element["taupower"])
+            for element, coefficient in zip(right_basis, right_vector)
+            if coefficient
+        ]
+        return self._multiply_terms(left_terms, right_terms, product_degree)
+
+    def multiply_by_base_class(
+        self,
+        base_name: str,
+        right: ExtClass,
+        ) -> ExtClass:
+        """
+        Multiply a bare class, given by its base name with no tau power
+        (e.g. "{1-1}" = h1), by a chart class. The bare class need not be on
+        the chart, so this works for the Chow-degree-0 classes h1, h2, ...
+
+        Raises UnknownProductError / OffChartProductError like multiply_classes.
+        """
+        if right == Undefined:
+            return Undefined
+        if right == ZeroClass:
+            return ZeroClass
+
+        meta = self._class_metadata(base_name)
+        if meta is None:
+            raise UnknownProductError(f"No CSV row for {base_name}")
+
+        right_degree = right.get_classdegree()
+        product_degree = (
+            right_degree[0] + meta["stem"],
+            right_degree[1] + meta["Adams filtration"],
+            right_degree[2] + meta["weight"],
         )
+
+        right_basis = self.E1.sfw_dict.get(right_degree)
+        right_vector = right.get_vector()
+        if right_basis is None or len(right_vector) != len(right_basis):
+            raise ValueError(f"{right} does not match the E1 basis in its degree")
+
+        right_terms = [
+            (element["base_name"], element["taupower"])
+            for element, coefficient in zip(right_basis, right_vector)
+            if coefficient
+        ]
+        return self._multiply_terms([(base_name, 0)], right_terms, product_degree)
+
+    def _base_product(
+        self,
+        left_base_name: str,
+        right_base_name: str,
+        ) -> list[BasisElement]:
+        """
+        Product of two bare classes as a list of terms (a sum; empty = 0).
+        {0-0} is the unit. Either order may be stored in the table.
+        """
+        if left_base_name == "{0-0}":
+            return [{"base_name": right_base_name, "taupower": 0}]
+        if right_base_name == "{0-0}":
+            return [{"base_name": left_base_name, "taupower": 0}]
+        if (left_base_name, right_base_name) in self.product_table:
+            return self.product_table[(left_base_name, right_base_name)]
+        if (right_base_name, left_base_name) in self.product_table:
+            return self.product_table[(right_base_name, left_base_name)]
+        raise UnknownProductError(
+            "Product table does not contain "
+            f"{left_base_name} * {right_base_name}"
+        )
+
+    def _multiply_terms(
+        self,
+        left_terms: list[tuple[str, int]],
+        right_terms: list[tuple[str, int]],
+        product_degree: tuple[int, int, int],
+        ) -> ExtClass:
+        """
+        Multiply two sums of terms tau^k X, each given as (base name of X, k),
+        and return the result as an ExtClass in product_degree.
+
+        Bare products come from the table; the tau powers of both factors are
+        added to each resulting term before it is looked up in the product
+        degree. A term missing there is past its tau-torsion, hence zero.
+        """
+        s, f, w = product_degree
+        if s + f - w > self.E1.max_N:
+            raise OffChartProductError(
+                f"Product degree {product_degree} has N > max_N"
+            )
+
+        product_basis = self.E1.sfw_dict.get(product_degree, [])
 
         # Index basis elements using their mathematical data,
         # rather than their formatted names.
         product_indices = {
-            (
-                element["base_name"],
-                element["taupower"],
-            ): index
+            (element["base_name"], element["taupower"]): index
             for index, element in enumerate(product_basis)
         }
 
         # Start with the zero vector in the product degree.
         result_vector = [False] * len(product_basis)
 
-        selected_left_terms = [
-            element
-            for element, coefficient
-            in zip(left_basis, left_vector)
-            if coefficient
-        ]
-
-        selected_right_terms = [
-            element
-            for element, coefficient
-            in zip(right_basis, right_vector)
-            if coefficient
-        ]
-
         # Apply bilinearity.
-        for left_term in selected_left_terms:
-            for right_term in selected_right_terms:
-                left_base_name = left_term["base_name"]
-                right_base_name = right_term["base_name"]
+        for left_base_name, left_taupower in left_terms:
+            for right_base_name, right_taupower in right_terms:
+                # If any component product is unknown, so is the whole
+                # product; _base_product raises before anything is returned.
+                base_product = self._base_product(left_base_name, right_base_name)
 
-                left_taupower = left_term["taupower"]
-                right_taupower = right_term["taupower"]
-
-                product_key = (
-                    left_base_name,
-                    right_base_name,
-                )
-
-                reverse_product_key = (
-                    right_base_name,
-                    left_base_name,
-                )
-
-                if left_base_name == "{0-0}":
-                    base_product = [{"base_name": right_base_name, "taupower": 0}]
-                elif right_base_name == "{0-0}":
-                    base_product = [{"base_name": left_base_name, "taupower": 0}]
-                elif product_key in self.product_table:
-                    base_product = self.product_table[
-                        product_key
-                    ]
-                elif reverse_product_key in self.product_table:
-                    base_product = self.product_table[
-                        reverse_product_key
-                    ]
-                else:
-                    # One component product is unknown, so the
-                    # product of the entire classes is unknown.
-                    # Do not return the partially computed vector.
-                    raise UnknownProductError(
-                        "Product table does not contain "
-                        f"{left_base_name} * "
-                        f"{right_base_name}"
-                    )
-
-
-                for base_product_term in (
-                    base_product
-                ):
+                for base_product_term in base_product:
                     # The product term may already have a tau
                     # power, so include all three exponents.
                     total_taupower = (
@@ -259,25 +326,17 @@ class Ext:
                         + right_taupower
                         + base_product_term["taupower"]
                     )
-
-                    result_key = (
-                        base_product_term["base_name"],
-                        total_taupower,
-                    )
-
                     result_index = product_indices.get(
-                        result_key
+                        (base_product_term["base_name"], total_taupower)
                     )
-
                     if result_index is None:
                         # This tau multiple is absent from the
-                        # product basis, for example because it
-                        # is killed by tau-torsion.
+                        # product basis, because it is killed by
+                        # tau-torsion.
                         continue
 
                     # Addition is over F_2.
                     result_vector[result_index] ^= True
-
 
         if not any(result_vector):
             return ZeroClass
